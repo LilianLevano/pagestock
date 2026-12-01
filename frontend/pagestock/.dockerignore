@@ -1,0 +1,10 @@
+vendor
+node_modules
+.env
+.idea
+.phpdoc
+database/database.sqlite
+storage/logs/*
+storage/framework/sessions/*
+storage/framework/views/*
+storage/framework/cache/*
