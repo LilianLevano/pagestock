@@ -9,14 +9,21 @@ import com.example.pagestock.catalog.repository.CategoryRepository;
 import com.example.pagestock.user.model.Role;
 import com.example.pagestock.user.model.User;
 import com.example.pagestock.user.repository.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.core.env.Environment;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.LocalDate;
+import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -26,15 +33,27 @@ import java.util.Set;
  * en {@code admin@gmail.com} (rol {@code ADMIN}). Dit is de enige manier om een beheerder aan te
  * maken. Daarnaast worden 5 categorieën, 12 auteurs en 8 boeken aangemaakt, maar alleen als er
  * nog geen enkel boek in de database staat. Zo ontstaan er geen dubbele gegevens bij een herstart.
+ * <p>
+ * In productie (profiel {@code prod}) zijn de wachtwoorden {@code user1234} en {@code admin1234}
+ * publiek, want ze staan in de repository op GitHub. Daarom krijgen de testaccounts dan het
+ * wachtwoord uit {@code pagestock.seed.admin-password} en {@code pagestock.seed.user-password},
+ * of een willekeurig wachtwoord als die leeg zijn. Bestaan de accounts al, dan wordt hun
+ * wachtwoord bij elke start opnieuw gezet, zodat een oud publiek wachtwoord nooit blijft werken.
  */
 @Component
 public class DataSeeder implements CommandLineRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(DataSeeder.class);
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final BookRepository bookRepository;
     private final AuthorRepository authorRepository;
     private final CategoryRepository categoryRepository;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final boolean production;
+    private final String adminPassword;
+    private final String userPassword;
 
     /**
      * Maakt de seeder aan met de benodigde afhankelijkheden.
@@ -44,16 +63,24 @@ public class DataSeeder implements CommandLineRunner {
      * @param categoryRepository repository om categorieën op te slaan
      * @param userRepository     repository om de testaccounts op te slaan
      * @param passwordEncoder    BCrypt-encoder om de wachtwoorden van de testaccounts te hashen
+     * @param environment        omgeving van Spring; het profiel {@code prod} betekent productie
+     * @param adminPassword      wachtwoord van {@code admin@gmail.com} in productie (leeg = willekeurig)
+     * @param userPassword       wachtwoord van {@code user@gmail.com} in productie (leeg = willekeurig)
      */
     @Autowired
     public DataSeeder(BookRepository bookRepository, AuthorRepository authorRepository,
                       CategoryRepository categoryRepository, UserRepository userRepository,
-                      PasswordEncoder passwordEncoder) {
+                      PasswordEncoder passwordEncoder, Environment environment,
+                      @Value("${pagestock.seed.admin-password:}") String adminPassword,
+                      @Value("${pagestock.seed.user-password:}") String userPassword) {
         this.bookRepository = bookRepository;
         this.authorRepository = authorRepository;
         this.categoryRepository = categoryRepository;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.production = environment.matchesProfiles("prod");
+        this.adminPassword = adminPassword;
+        this.userPassword = userPassword;
     }
 
     /**
@@ -63,8 +90,10 @@ public class DataSeeder implements CommandLineRunner {
      */
     @Override
     public void run(String... args) {
-        seedUser("Test", "User", "user@gmail.com", "user1234", "0470000001", Role.USER);
-        seedUser("Test", "Admin", "admin@gmail.com", "admin1234", "0470000002", Role.ADMIN);
+        seedUser("Test", "User", "user@gmail.com",
+                demoPassword("user@gmail.com", "user1234", userPassword), "0470000001", Role.USER);
+        seedUser("Test", "Admin", "admin@gmail.com",
+                demoPassword("admin@gmail.com", "admin1234", adminPassword), "0470000002", Role.ADMIN);
 
         if (bookRepository.count() > 0) {
             return;
@@ -110,7 +139,31 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     /**
-     * Maakt een gebruiker aan, tenzij er al een gebruiker met dit e-mailadres bestaat.
+     * Kiest het wachtwoord van een testaccount: het gekende testwachtwoord buiten productie, en in
+     * productie het ingestelde wachtwoord, of een willekeurig wachtwoord als er geen is ingesteld.
+     *
+     * @param email              e-mailadres van het testaccount (alleen voor de log)
+     * @param developmentPassword wachtwoord buiten productie, bv. {@code admin1234}
+     * @param configuredPassword wachtwoord uit de configuratie voor productie; mag leeg zijn
+     * @return het wachtwoord in platte tekst
+     */
+    private String demoPassword(String email, String developmentPassword, String configuredPassword) {
+        if (!production) {
+            return developmentPassword;
+        }
+        if (configuredPassword != null && !configuredPassword.isBlank()) {
+            return configuredPassword;
+        }
+        log.warn("Geen wachtwoord ingesteld voor {}: het account krijgt een willekeurig wachtwoord.", email);
+        // 24 willekeurige bytes = 32 tekens in Base64, onder de limiet van 72 bytes van BCrypt
+        byte[] bytes = new byte[24];
+        RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    /**
+     * Maakt een gebruiker aan, tenzij er al een gebruiker met dit e-mailadres bestaat. In productie
+     * krijgt een bestaande gebruiker wel het nieuwe wachtwoord.
      *
      * @param firstName   voornaam
      * @param lastName    achternaam
@@ -121,7 +174,15 @@ public class DataSeeder implements CommandLineRunner {
      */
     private void seedUser(String firstName, String lastName, String email, String rawPassword,
                           String phoneNumber, Role role) {
-        if (userRepository.existsByEmail(email)) {
+        Optional<User> existing = userRepository.findByEmail(email);
+        if (existing.isPresent()) {
+            // In productie het wachtwoord opnieuw zetten: een account dat nog met het publieke
+            // wachtwoord (bv. admin1234) werd aangemaakt, mag daarmee niet meer binnenkomen.
+            if (production) {
+                User user = existing.get();
+                user.setPassword(passwordEncoder.encode(rawPassword));
+                userRepository.save(user);
+            }
             return;
         }
         // Wachtwoord hashen met BCrypt, net zoals bij register; anders werkt login niet

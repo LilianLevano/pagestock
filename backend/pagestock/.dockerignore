@@ -1,4 +1,12 @@
-target
+.git
 .idea
+.mvn
+.vscode
+*.iml
+target
 docs
+HELP.md
+mvnw
+mvnw.cmd
+src/test
 src/main/resources/application.properties

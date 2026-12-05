@@ -17,22 +17,33 @@ services:
       timeout: 5s
       retries: 20
       start_period: 60s
+    # Geen ports: alleen de backend bereikt de database, via het Docker-netwerk
+    security_opt:
+      - no-new-privileges:true
 
   backend:
     build: ./backend/pagestock
     restart: unless-stopped
     environment:
+      # Profiel prod: de testaccounts krijgen het wachtwoord uit ADMIN_PASSWORD / USER_PASSWORD (zie DataSeeder)
+      SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/pagestock
       SPRING_DATASOURCE_USERNAME: pagestock
       SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
       SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      # application.properties zit niet in de image: de foutmeldingen (bv. 409) moeten de frontend toch bereiken
+      SPRING_WEB_ERROR_INCLUDE_MESSAGE: always
+      SPRING_WEB_ERROR_INCLUDE_BINDING_ERRORS: always
       JWT_SECRET: ${JWT_SECRET}
       JWT_EXPIRATIONMS: 86400000
-    ports:
-      - "8080:8080"
+      PAGESTOCK_SEED_ADMINPASSWORD: ${ADMIN_PASSWORD:-}
+      PAGESTOCK_SEED_USERPASSWORD: ${USER_PASSWORD:-}
+    # Geen ports: de API is alleen bereikbaar voor de frontend, via http://backend:8080
     depends_on:
       db:
         condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
 
   frontend:
     build: ./frontend/pagestock
@@ -42,15 +53,45 @@ services:
       APP_ENV: production
       APP_DEBUG: "false"
       APP_KEY: ${APP_KEY}
+      # Het publieke adres via Cloudflare: andere domeinen worden geweigerd
+      APP_URL: ${APP_URL:-https://pagestock.lilianlevano.com}
       API_URL: http://backend:8080
       SESSION_DRIVER: file
+      SESSION_ENCRYPT: "true"
+      SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE:-true}
+      SESSION_SAME_SITE: lax
       CACHE_STORE: file
       QUEUE_CONNECTION: sync
       LOG_CHANNEL: stderr
+      LOG_LEVEL: ${LOG_LEVEL:-warning}
+    volumes:
+      # Sessies (login, winkelmandje) blijven bewaard na een rebuild
+      - sessions:/var/www/html/storage/framework/sessions
+    # Alleen bereikbaar vanaf de server zelf; het publieke verkeer komt via Cloudflare
     ports:
-      - "8000:80"
+      - "127.0.0.1:${APP_PORT:-8000}:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+
+  # Cloudflare Tunnel: uitgaande verbinding naar Cloudflare, geen poort te openen op de server.
+  # Aanzetten met COMPOSE_PROFILES=cloudflare en CLOUDFLARE_TUNNEL_TOKEN in .env;
+  # de route van de tunnel wijst naar http://frontend:80
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: [cloudflare]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      frontend:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   db_data:
+  sessions:

@@ -16,10 +16,11 @@ Route::get('/', [\App\Http\Controllers\CatalogController::class, 'index'])->name
 Route::get('/books/{id}', [\App\Http\Controllers\CatalogController::class, 'show'])->name('catalog.show');
 
 // Formulieren tonen (GET) en verwerken (POST)
+// throttle: beperkt het aantal pogingen (zie AppServiceProvider), bv. tegen het raden van wachtwoorden
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-Route::post('/login', [AuthController::class, 'login']);
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
 Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
-Route::post('/register', [AuthController::class, 'register']);
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:forms');
 
 // Uitloggen via POST (met @csrf), zodat een simpele link niemand kan uitloggen
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
@@ -28,7 +29,7 @@ Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 Route::middleware(EnsureApiToken::class)->group(function () {
 
     Route::get('/books/{isbn}/reviews/create', [ReviewController::class, 'create'])->name('reviews.create');
-    Route::post('/books/{isbn}/reviews', [ReviewController::class, 'store'])->name('reviews.store');
+    Route::post('/books/{isbn}/reviews', [ReviewController::class, 'store'])->name('reviews.store')->middleware('throttle:forms');
 
     // Winkelmandje
     Route::get('/cart', [CartController::class, 'index'])->name('cart.index');
@@ -38,7 +39,7 @@ Route::middleware(EnsureApiToken::class)->group(function () {
 
     // Reservaties van de gebruiker
     Route::get('/reservations', [ReservationController::class, 'index'])->name('reservations.index');
-    Route::post('/reservations', [ReservationController::class, 'store'])->name('reservations.store');
+    Route::post('/reservations', [ReservationController::class, 'store'])->name('reservations.store')->middleware('throttle:forms');
     Route::patch('/reservations/{id}/cancel', [ReservationController::class, 'cancel'])->name('reservations.cancel');
     Route::get('/my-books', [ReservationController::class, 'purchased'])->name('reservations.purchased');
 
