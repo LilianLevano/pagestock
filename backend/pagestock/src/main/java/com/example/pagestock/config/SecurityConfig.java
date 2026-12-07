@@ -24,12 +24,18 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  *   <li>{@code /auth/**} en {@code /error}: publiek.</li>
  *   <li>{@code GET} op {@code /books/**}, {@code /authors/**} en {@code /categories/**}: publiek
  *       (ook de reviews van een boek).</li>
- *   <li>{@code POST /books/{isbn}/reviews} en {@code DELETE /books/reviews/{id}}: elke ingelogde
- *       gebruiker.</li>
+ *   <li>{@code POST /books/{isbn}/reviews} en {@code DELETE /books/reviews/{id}}: {@code USER} en
+ *       {@code ADMIN}.</li>
  *   <li>Alle andere requests op {@code /books/**}, {@code /authors/**}, {@code /categories/**},
- *       plus {@code /reservations/{id}/pickup} en {@code GET /reservations}: alleen {@code ADMIN}.</li>
- *   <li>Al de rest: elke ingelogde gebruiker.</li>
+ *       plus {@code /reservations/{id}/pickup}: alleen {@code ADMIN}.</li>
+ *   <li>{@code GET /reservations}: {@code ADMIN} en {@code READONLY_ADMIN}.</li>
+ *   <li>Andere {@code GET}-requests: elke ingelogde gebruiker.</li>
+ *   <li>Al de rest (schrijfacties zoals {@code POST /reservations}): {@code USER} en {@code ADMIN}.</li>
  * </ul>
+ * Zo krijgt {@code READONLY_ADMIN} op elke schrijfactie ({@code POST}, {@code PUT}, {@code PATCH},
+ * {@code DELETE}, behalve op {@code /auth/**}) een {@code 403}: hij kan alles bekijken, maar niets
+ * wijzigen.
+ * <p>
  * Zonder geldig token volgt {@code 401 Unauthorized}; met een token maar zonder de juiste rol
  * {@code 403 Forbidden}.
  */
@@ -76,13 +82,17 @@ public class SecurityConfig {
                         .requestMatchers("/auth/**", "/error").permitAll()
                         .requestMatchers(HttpMethod.GET, "/books/**", "/authors/**", "/categories/**").permitAll()
 
-                        .requestMatchers(HttpMethod.POST, "/books/*/reviews").authenticated()
-                        .requestMatchers(HttpMethod.DELETE, "/books/reviews/*").authenticated()
+                        // Niet authenticated(): READONLY_ADMIN is ook ingelogd, maar mag niets schrijven
+                        .requestMatchers(HttpMethod.POST, "/books/*/reviews").hasAnyRole("USER", "ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/books/reviews/*").hasAnyRole("USER", "ADMIN")
                         // Alle ANDERE methodes (POST, PUT, DELETE) op de catalogus: alleen ADMIN.
                         // hasRole("ADMIN") zoekt naar de autoriteit "ROLE_ADMIN".
                         .requestMatchers("/books/**", "/authors/**", "/categories/**", "/reservations/*/pickup").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.GET, "/reservations").hasRole("ADMIN")
-                        .anyRequest().authenticated())
+                        .requestMatchers(HttpMethod.GET, "/reservations").hasAnyRole("ADMIN", "READONLY_ADMIN")
+                        // Lezen (bv. GET /reservations/me): elke ingelogde gebruiker
+                        .requestMatchers(HttpMethod.GET, "/**").authenticated()
+                        // Schrijven (bv. POST /reservations): iedereen behalve READONLY_ADMIN
+                        .anyRequest().hasAnyRole("USER", "ADMIN"))
 
                 // Zonder httpBasic geeft Spring standaard 403 als er geen token is.
                 // We willen 401 ("wie ben je?") en geen 403 ("ik weet wie je bent, maar het mag niet").

@@ -20,9 +20,11 @@ import java.util.List;
  * <p>
  * Toegang (zie {@code SecurityConfig}):
  * <ul>
- *   <li>{@code GET /reservations} en {@code PATCH /reservations/{id}/pickup}: alleen {@code ADMIN}.</li>
- *   <li>Alle andere endpoints: elke ingelogde gebruiker. De gebruiker wordt bepaald via het
- *       e-mailadres in het JWT-token ({@link Authentication#getName()}).</li>
+ *   <li>{@code GET /reservations}: {@code ADMIN} en {@code READONLY_ADMIN}.</li>
+ *   <li>{@code PATCH /reservations/{id}/pickup}: alleen {@code ADMIN}.</li>
+ *   <li>Andere {@code GET}-endpoints: elke ingelogde gebruiker. {@code POST} en {@code PATCH}:
+ *       {@code USER} en {@code ADMIN}, niet {@code READONLY_ADMIN}. De gebruiker wordt bepaald via
+ *       het e-mailadres in het JWT-token ({@link Authentication#getName()}).</li>
  * </ul>
  * Zonder geldig JWT-token volgt {@code 401 Unauthorized}, zonder de vereiste rol
  * {@code 403 Forbidden}. Een {@code id} dat geen getal is geeft {@code 400 Bad Request}.
@@ -140,12 +142,12 @@ public class ReservationController {
      * Haalt alle reservaties op die nog moeten worden opgehaald (status {@code RESERVED}),
      * van alle gebruikers.
      * <p>
-     * Endpoint: {@code GET /reservations} — alleen {@code ADMIN}.
+     * Endpoint: {@code GET /reservations} — {@code ADMIN} en {@code READONLY_ADMIN}.
      * <p>
      * Foutcodes:
      * <ul>
      *   <li>{@code 401 Unauthorized} — geen geldig JWT-token</li>
-     *   <li>{@code 403 Forbidden} — gebruiker heeft de rol {@code ADMIN} niet</li>
+     *   <li>{@code 403 Forbidden} — gebruiker heeft de rol {@code ADMIN} of {@code READONLY_ADMIN} niet</li>
      * </ul>
      *
      * @return {@code 200 OK} met de openstaande reservaties; leeg als er geen zijn

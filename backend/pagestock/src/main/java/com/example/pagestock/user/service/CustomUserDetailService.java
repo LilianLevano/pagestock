@@ -32,7 +32,7 @@ public class CustomUserDetailService implements UserDetailsService {
     /**
      * Zoekt een gebruiker op via zijn e-mailadres en zet hem om naar een Spring Security
      * {@link UserDetails}, met de BCrypt-hash van het wachtwoord en de rol als autoriteit
-     * ({@code ROLE_USER} of {@code ROLE_ADMIN}).
+     * ({@code ROLE_USER}, {@code ROLE_ADMIN} of {@code ROLE_READONLY_ADMIN}).
      *
      * @param email e-mailadres van de gebruiker; hoofdletters en spaties vooraan en achteraan
      *              maken niet uit

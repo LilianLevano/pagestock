@@ -29,16 +29,21 @@ import java.util.Set;
 /**
  * Vult de database met testdata bij het opstarten van de applicatie.
  * <p>
- * Maakt twee testaccounts aan als ze nog niet bestaan: {@code user@gmail.com} (rol {@code USER})
- * en {@code admin@gmail.com} (rol {@code ADMIN}). Dit is de enige manier om een beheerder aan te
- * maken. Daarnaast worden 5 categorieën, 12 auteurs en 8 boeken aangemaakt, maar alleen als er
- * nog geen enkel boek in de database staat. Zo ontstaan er geen dubbele gegevens bij een herstart.
+ * Maakt drie testaccounts aan als ze nog niet bestaan: {@code user@gmail.com} (rol {@code USER}),
+ * {@code admin@gmail.com} (rol {@code ADMIN}) en {@code testadmin@test.com} (rol
+ * {@code READONLY_ADMIN}). Dit is de enige manier om een beheerder aan te maken. Daarnaast worden
+ * 5 categorieën, 12 auteurs en 8 boeken aangemaakt, maar alleen als er nog geen enkel boek in de
+ * database staat. Zo ontstaan er geen dubbele gegevens bij een herstart.
  * <p>
  * In productie (profiel {@code prod}) zijn de wachtwoorden {@code user1234} en {@code admin1234}
- * publiek, want ze staan in de repository op GitHub. Daarom krijgen de testaccounts dan het
+ * publiek, want ze staan in de repository op GitHub. Daarom krijgen die twee testaccounts dan het
  * wachtwoord uit {@code pagestock.seed.admin-password} en {@code pagestock.seed.user-password},
  * of een willekeurig wachtwoord als die leeg zijn. Bestaan de accounts al, dan wordt hun
  * wachtwoord bij elke start opnieuw gezet, zodat een oud publiek wachtwoord nooit blijft werken.
+ * <p>
+ * {@code testadmin@test.com} houdt overal het publieke wachtwoord {@code Password1234}, ook in
+ * productie: zo kan iedereen het adminpaneel bekijken. Dat is veilig omdat de rol
+ * {@code READONLY_ADMIN} niets mag wijzigen (zie {@code SecurityConfig}).
  */
 @Component
 public class DataSeeder implements CommandLineRunner {
@@ -94,6 +99,9 @@ public class DataSeeder implements CommandLineRunner {
                 demoPassword("user@gmail.com", "user1234", userPassword), "0470000001", Role.USER);
         seedUser("Test", "Admin", "admin@gmail.com",
                 demoPassword("admin@gmail.com", "admin1234", adminPassword), "0470000002", Role.ADMIN);
+        // Geen demoPassword(): dit wachtwoord mag publiek zijn, het account kan alleen lezen
+        seedUser("Test", "Admin (alleen lezen)", "testadmin@test.com",
+                "Password1234", "0470000003", Role.READONLY_ADMIN);
 
         if (bookRepository.count() > 0) {
             return;

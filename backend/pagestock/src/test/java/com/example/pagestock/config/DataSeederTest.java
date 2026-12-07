@@ -3,6 +3,7 @@ package com.example.pagestock.config;
 import com.example.pagestock.catalog.repository.AuthorRepository;
 import com.example.pagestock.catalog.repository.BookRepository;
 import com.example.pagestock.catalog.repository.CategoryRepository;
+import com.example.pagestock.user.model.Role;
 import com.example.pagestock.user.model.User;
 import com.example.pagestock.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +21,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -63,6 +65,26 @@ class DataSeederTest {
         Map<String, User> users = savedUsers();
         assertTrue(passwordEncoder.matches("admin1234", users.get("admin@gmail.com").getPassword()));
         assertTrue(passwordEncoder.matches("user1234", users.get("user@gmail.com").getPassword()));
+        assertTrue(passwordEncoder.matches("Password1234", users.get("testadmin@test.com").getPassword()));
+    }
+
+    @Test
+    void run_maaktEenTestadminMetAlleenLeesrechten() {
+        when(userRepository.findByEmail(anyString())).thenReturn(Optional.empty());
+
+        seeder(false, "", "").run();
+
+        assertEquals(Role.READONLY_ADMIN, savedUsers().get("testadmin@test.com").getRole());
+    }
+
+    @Test
+    void run_inProductie_houdtHetPubliekeWachtwoordVanDeTestadmin() {
+        // De testadmin kan niets wijzigen: zijn wachtwoord mag ook in productie publiek zijn
+        when(userRepository.findByEmail(anyString())).thenReturn(Optional.empty());
+
+        seeder(true, "geheim-admin-wachtwoord", "geheim-user-wachtwoord").run();
+
+        assertTrue(passwordEncoder.matches("Password1234", savedUsers().get("testadmin@test.com").getPassword()));
     }
 
     @Test
@@ -106,6 +128,7 @@ class DataSeederTest {
         User oudeAdmin = new User("Test", "Admin", "admin@gmail.com", passwordEncoder.encode("admin1234"), "0470000002");
         when(userRepository.findByEmail("admin@gmail.com")).thenReturn(Optional.of(oudeAdmin));
         when(userRepository.findByEmail("user@gmail.com")).thenReturn(Optional.empty());
+        when(userRepository.findByEmail("testadmin@test.com")).thenReturn(Optional.empty());
 
         seeder(true, "geheim-admin-wachtwoord", "").run();
 
@@ -123,10 +146,10 @@ class DataSeederTest {
                 passwordEncoder, environment, adminPassword, userPassword);
     }
 
-    // Haalt de twee opgeslagen testaccounts op, per e-mailadres
+    // Haalt de drie opgeslagen testaccounts op, per e-mailadres
     private Map<String, User> savedUsers() {
         ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
-        verify(userRepository, times(2)).save(captor.capture());
+        verify(userRepository, times(3)).save(captor.capture());
         return captor.getAllValues().stream().collect(Collectors.toMap(User::getEmail, Function.identity()));
     }
 }

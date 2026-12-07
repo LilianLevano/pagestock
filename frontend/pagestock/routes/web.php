@@ -8,6 +8,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\ReservationController;
 use App\Http\Controllers\ReviewController;
+use App\Http\Middleware\BlockReadOnlyWrites;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\EnsureApiToken;
 use Illuminate\Support\Facades\Route;
@@ -26,7 +27,8 @@ Route::post('/register', [AuthController::class, 'register'])->middleware('throt
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
 // Beschermde routes in deze groep zetten (winkelmandje, reservaties, profiel)
-Route::middleware(EnsureApiToken::class)->group(function () {
+// BlockReadOnlyWrites: het testaccount READONLY_ADMIN mag hier alleen lezen (GET)
+Route::middleware([EnsureApiToken::class, BlockReadOnlyWrites::class])->group(function () {
 
     Route::get('/books/{isbn}/reviews/create', [ReviewController::class, 'create'])->name('reviews.create');
     Route::post('/books/{isbn}/reviews', [ReviewController::class, 'store'])->name('reviews.store')->middleware('throttle:forms');
@@ -43,7 +45,7 @@ Route::middleware(EnsureApiToken::class)->group(function () {
     Route::patch('/reservations/{id}/cancel', [ReservationController::class, 'cancel'])->name('reservations.cancel');
     Route::get('/my-books', [ReservationController::class, 'purchased'])->name('reservations.purchased');
 
-    // Admin: ingelogd EN admin
+    // Admin: ingelogd EN admin (ADMIN, of READONLY_ADMIN die alleen mag kijken)
     Route::middleware(EnsureAdmin::class)->prefix('admin')->group(function () {
         Route::get('/reservations', [AdminReservationController::class, 'index'])->name('admin.reservations');
         Route::patch('/reservations/{id}/pickup', [AdminReservationController::class, 'pickup'])->name('admin.reservations.pickup');

@@ -8,12 +8,19 @@ use Illuminate\View\Component;
 
 class Navigation extends Component
 {
+    /** True voor ADMIN en READONLY_ADMIN: zij zien de adminlinks. */
+    public bool $isAdmin;
+
+    /** True voor het testaccount READONLY_ADMIN, dat het adminpaneel alleen mag bekijken. */
+    public bool $readOnly;
+
     /**
-     * Create a new component instance.
+     * Leest de rol uit de sessie (gezet bij het inloggen).
      */
     public function __construct()
     {
-        //
+        $this->isAdmin = in_array(session('role'), ['ADMIN', 'READONLY_ADMIN'], true);
+        $this->readOnly = session('role') === 'READONLY_ADMIN';
     }
 
     /**

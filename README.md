@@ -136,12 +136,21 @@ De tabellen worden automatisch aangemaakt (`ddl-auto=update`). De API is bereikb
 
 ### Testgegevens
  
-Bij het opstarten maakt `DataSeeder` automatisch twee accounts aan, en enkele categorieën, auteurs en boeken als de catalogus nog leeg is:
+Bij het opstarten maakt `DataSeeder` automatisch drie accounts aan, en enkele categorieën, auteurs en boeken als de catalogus nog leeg is:
  
 | Rol | E-mail | Wachtwoord |
 |---|---|---|
 | `USER` | `user@gmail.com` | `user1234` |
 | `ADMIN` | `admin@gmail.com` | `admin1234` |
+| `READONLY_ADMIN` | `testadmin@test.com` | `Password1234` |
+
+`testadmin@test.com` ziet het volledige adminpaneel, maar kan niets wijzigen: de API weigert elke schrijfactie met `403` en de frontend toont een melding. Het wachtwoord blijft daarom ook in productie `Password1234`; de wachtwoorden van de twee andere accounts komen daar uit `ADMIN_PASSWORD` en `USER_PASSWORD`.
+
+Bestaat de tabel `users` al (aangemaakt vóór deze rol bestond), voer dan eenmalig uit, anders start de backend niet:
+
+```sql
+ALTER TABLE users MODIFY role ENUM('ADMIN','READONLY_ADMIN','USER') NOT NULL;
+```
  
 Een andere gebruiker admin maken kan rechtstreeks in MySQL:
  

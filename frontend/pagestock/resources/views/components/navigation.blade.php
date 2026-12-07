@@ -9,8 +9,12 @@
             @if(session()->has('token'))
                 <x-nav-bar-element url="/reservations" label="Mijn reservaties" />
             @endif
-            @if(session('role') === 'ADMIN')
+            {{-- $isAdmin en $readOnly komen uit App\View\Components\Navigation --}}
+            @if($isAdmin)
                 <x-nav-bar-element url="/admin/reservations" label="Admin" />
+            @endif
+            @if($readOnly)
+                <span class="text-xs font-medium bg-amber-100 text-amber-800 px-2 py-1 rounded-full">Testaccount: alleen lezen</span>
             @endif
 
 
@@ -25,7 +29,7 @@
                 </svg>
             </a>
             {{-- Adminmenu in de navigatie: enkel zichtbaar voor admins --}}
-            @if(session('role') === 'ADMIN')
+            @if($isAdmin)
                 {{-- details/summary = uitklapmenu in pure HTML, zonder JavaScript --}}
                 <details class="relative">
                     <summary class="list-none cursor-pointer text-sm text-gray-600 hover:text-gray-900 select-none">
