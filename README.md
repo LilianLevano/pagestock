@@ -35,6 +35,8 @@ De repository bevat twee afzonderlijke applicaties:
 - `backend/pagestock`: Spring Boot REST API (Java 17, Maven)
 - `frontend/pagestock`: Laravel-applicatie die de API aanroept (URL ingesteld via `API_URL` in `.env`)
 
+Elke applicatie heeft een eigen `Dockerfile`. Het bestand `docker-compose.yml` in de root start de database, de backend en de frontend samen in containers (zie [Met Docker](#met-docker)).
+
 
 De frontend heeft geen eigen data over boeken of gebruikers: alles komt uit de API. Na het inloggen bewaart Laravel het JWT-token en de rol in de sessie en stuurt het token mee bij elke beveiligde request. Het winkelmandje staat ook in de sessie, tot de gebruiker het omzet in een reservatie.
 
@@ -63,7 +65,11 @@ Domeinen zijn van elkaar gescheiden: er bestaat geen JPA-relatie tussen entiteit
 ### Opbouw van de frontend
  
 - `app/Http/Controllers`: één controller per functionaliteit (`CatalogController`, `AuthController`, `CartController`, `ReservationController`, `ReviewController`) en aparte controllers voor het adminpaneel (`AdminBookController`, `AdminAuthorController`, `AdminCategoryController`, `AdminReservationController`). Ze roepen de API aan met de HTTP-client van Laravel.
-- `app/Http/Middleware`: `EnsureApiToken` laat alleen ingelogde gebruikers door, `EnsureAdmin` alleen admins.
+- `app/Http/Middleware`:
+  - `EnsureApiToken` laat alleen ingelogde gebruikers door;
+  - `EnsureAdmin` laat alleen de rollen `ADMIN` en `READONLY_ADMIN` door;
+  - `BlockReadOnlyWrites` houdt elke schrijfactie (`POST`, `PUT`, `PATCH`, `DELETE`) van een `READONLY_ADMIN` tegen met een duidelijke melding (de API weigert ze sowieso met `403`);
+  - `SecurityHeaders` voegt aan elke pagina beveiligingsheaders toe (o.a. Content Security Policy).
 - `app/View/Components` en `resources/views/components`: herbruikbare Blade-componenten (layout, navigatie, boekkaart, flashberichten, status van een reservatie).
 - `resources/views`: de pagina's, gegroepeerd per onderdeel (`books`, `auth`, `reservations`, `reviews`, `admin`, `errors`).
 
@@ -93,6 +99,8 @@ Domeinen zijn van elkaar gescheiden: er bestaat geen JPA-relatie tussen entiteit
 - MySQL
 - PHP 8.4 en Composer
 - Node.js en npm (voor Vite en Tailwind CSS)
+
+Met Docker is niets van het bovenstaande nodig, alleen Docker met Docker Compose v2 (bv. Docker Desktop op Windows).
   
 ## 4. Installatie en opstarten
 Eerst en vooral, clone deze repository in een folder.
@@ -101,7 +109,10 @@ Eerst en vooral, clone deze repository in een folder.
 git clone https://github.com/LilianLevano/pagestock
 ```
 
-Start eerst de backend, daarna de frontend.
+De applicatie kan op twee manieren draaien:
+
+- **lokaal**: backend en frontend apart starten, handig tijdens het ontwikkelen. Start eerst de backend, daarna de frontend (hieronder).
+- **met Docker**: database, backend en frontend in containers, met één commando (zie [Met Docker](#met-docker)). Zo draait de applicatie ook online.
  
 ### Backend
  
@@ -144,9 +155,9 @@ Bij het opstarten maakt `DataSeeder` automatisch drie accounts aan, en enkele ca
 | `ADMIN` | `admin@gmail.com` | `admin1234` |
 | `READONLY_ADMIN` | `testadmin@test.com` | `Password1234` |
 
-`testadmin@test.com` ziet het volledige adminpaneel, maar kan niets wijzigen: de API weigert elke schrijfactie met `403` en de frontend toont een melding. Het wachtwoord blijft daarom ook in productie `Password1234`; de wachtwoorden van de twee andere accounts komen daar uit `ADMIN_PASSWORD` en `USER_PASSWORD`.
+`testadmin@test.com` ziet het volledige adminpaneel, maar kan niets wijzigen: de API weigert elke schrijfactie met `403` en de frontend toont een melding. Het wachtwoord blijft daarom ook in productie `Password1234`. In productie (Spring-profiel `prod`, zoals in Docker) zijn `user1234` en `admin1234` niet geldig, want ze staan publiek op GitHub: de twee andere accounts krijgen daar het wachtwoord uit `ADMIN_PASSWORD` en `USER_PASSWORD` (zie [Met Docker](#met-docker)).
 
-Bestaat de tabel `users` al (aangemaakt vóór deze rol bestond), voer dan eenmalig uit, anders start de backend niet:
+Bestaat de tabel `users` al (aangemaakt vóór deze rol bestond), voer dan eenmalig uit, anders start de backend niet (met Docker: open MySQL met `docker compose exec db mysql -u root -p pagestock`):
 
 ```sql
 ALTER TABLE users MODIFY role ENUM('ADMIN','READONLY_ADMIN','USER') NOT NULL;
@@ -187,6 +198,107 @@ php artisan serve
 ```
 
 De applicatie is bereikbaar op `http://127.0.0.1:8000`. (Kan anders zijn, check het gegeven adres in de console.)  
+
+### Met Docker
+
+`docker-compose.yml` in de root start drie services, en een vierde voor de Cloudflare Tunnel:
+
+| Service | Image | Rol | Bereikbaar via |
+|---|---|---|---|
+| `db` | `mysql:8.4` | database `pagestock`, bewaard in het volume `db_data` | alleen het Docker-netwerk |
+| `backend` | gebouwd uit `backend/pagestock/Dockerfile` | Spring Boot API, profiel `prod` | alleen het Docker-netwerk (`http://backend:8080`) |
+| `frontend` | gebouwd uit `frontend/pagestock/Dockerfile` | Laravel achter Apache | `http://localhost:8000`, alleen vanaf de machine zelf |
+| `cloudflared` | `cloudflare/cloudflared` | Cloudflare Tunnel, optioneel (profiel `cloudflare`) | geen poort |
+
+```
+Browser --HTTPS--> Cloudflare --tunnel--> cloudflared --> frontend:80 --> backend:8080 --> db:3306
+```
+
+- **backend**: build in twee stappen. Maven bouwt eerst de jar (zonder tests); de uiteindelijke image bevat alleen de JRE en de jar, zonder Maven en broncode, en draait als gebruiker `pagestock` in plaats van root. `application.properties` zit niet in de image: alle instellingen komen uit de omgevingsvariabelen in `docker-compose.yml`.
+- **frontend**: PHP 8.4 met Apache, de productie-instellingen van PHP en OPcache. Bij het starten van de container bouwt `php artisan optimize` de caches van Laravel (config, routes, views) met de variabelen van de container. Sessies worden als bestanden bewaard in het volume `sessions`, zodat een login en een winkelmandje een rebuild overleven: de SQLite-database is hier niet nodig. Tailwind komt van de CDN, dus `npm` is niet nodig.
+- **healthchecks**: `db` met `mysqladmin ping`, `backend` met `GET /categories` (de API antwoordt en bereikt MySQL), `frontend` met `GET /up`. Een service start pas als de vorige gezond is.
+
+1. Maak in de root van de repository (naast `docker-compose.yml`) een bestand `.env` aan. Het staat in `.gitignore`: commit het nooit.
+
+   ```dotenv
+   DB_ROOT_PASSWORD=een-sterk-wachtwoord
+   DB_PASSWORD=een-ander-sterk-wachtwoord
+   JWT_SECRET=een-lange-geheime-zin-van-minstens-32-tekens
+   APP_KEY=base64:...
+   ADMIN_PASSWORD=wachtwoord-van-de-admin
+   USER_PASSWORD=wachtwoord-van-de-user
+
+   # Alleen lokaal, zonder HTTPS
+   APP_URL=http://localhost:8000
+   SESSION_SECURE_COOKIE=false
+   ```
+
+   | Variabele | Verplicht | Uitleg |
+   |---|---|---|
+   | `DB_ROOT_PASSWORD` | ja | wachtwoord van de root-gebruiker van MySQL |
+   | `DB_PASSWORD` | ja | wachtwoord van de MySQL-gebruiker `pagestock`, waarmee de backend verbindt |
+   | `JWT_SECRET` | ja | geheim om de tokens te ondertekenen, minstens 32 tekens |
+   | `APP_KEY` | ja | sleutel van Laravel, versleutelt de sessies en cookies |
+   | `ADMIN_PASSWORD`, `USER_PASSWORD` | nee | wachtwoord van `admin@gmail.com` en `user@gmail.com`; leeg = een willekeurig wachtwoord. Wordt bij elke start van de backend opnieuw gezet |
+   | `APP_URL` | nee | publiek adres, standaard `https://pagestock.lilianlevano.com`. Laravel weigert requests voor een ander domein (behalve `localhost`) |
+   | `SESSION_SECURE_COOKIE` | nee | standaard `true`: cookies alleen via HTTPS. Lokaal over `http` moet dit `false` zijn, anders werkt inloggen niet (fout 419) |
+   | `APP_PORT` | nee | poort van de frontend op de host, standaard `8000` |
+   | `LOG_LEVEL` | nee | standaard `warning` |
+   | `COMPOSE_PROFILES`, `CLOUDFLARE_TUNNEL_TOKEN` | nee | alleen voor de tunnel, zie [Online via Cloudflare Tunnel](#online-via-cloudflare-tunnel) |
+
+   Een `APP_KEY` genereren (de image wordt eerst gebouwd; kopieer de regel die met `base64:` begint):
+
+   ```bash
+   docker compose run --rm --no-deps frontend php artisan key:generate --show
+   ```
+
+   MySQL neemt `DB_ROOT_PASSWORD` en `DB_PASSWORD` alleen over bij de eerste start, als het volume `db_data` nog leeg is. Ze later wijzigen in `.env` verandert de wachtwoorden in de database niet, en dan kan de backend niet meer verbinden.
+
+2. Starten (de eerste build duurt enkele minuten: Maven en Composer downloaden hun dependencies):
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+3. Controleren dat de drie services `healthy` zijn:
+
+   ```bash
+   docker compose ps
+   docker compose logs -f backend
+   ```
+
+De applicatie is bereikbaar op `http://localhost:8000`. De API heeft geen poort op de host: om de endpoints met Postman te testen, start je de backend lokaal (zie [Backend](#backend)).
+
+Stoppen met `docker compose down`: de database blijft bewaard in het volume `db_data`. `docker compose down -v` verwijdert ook de volumes, en dus alle gegevens.
+
+Na een wijziging in de code: `git pull` en opnieuw `docker compose up -d --build`.
+
+### Online via Cloudflare Tunnel
+
+De applicatie staat online op https://pagestock.lilianlevano.com, op een eigen Linux-server met Docker Compose. Het adminpaneel kan bekeken worden met `testadmin@test.com` / `Password1234` (alleen lezen).
+
+Op de server staat geen enkele poort open naar het internet: de container `cloudflared` legt zelf een uitgaande verbinding naar Cloudflare. Cloudflare beheert het HTTPS-certificaat en stuurt het verkeer door de tunnel naar de frontend.
+
+1. Maak in het Zero Trust-dashboard van Cloudflare een tunnel aan, kopieer het token en voeg een public hostname toe (`pagestock.lilianlevano.com`) die naar de service `http://frontend:80` wijst.
+2. Vul in `.env` op de server aan (zonder `SESSION_SECURE_COOKIE=false`):
+
+   ```dotenv
+   COMPOSE_PROFILES=cloudflare
+   CLOUDFLARE_TUNNEL_TOKEN=het-token-van-de-tunnel
+   APP_URL=https://pagestock.lilianlevano.com
+   ```
+
+3. Starten met `docker compose up -d --build`.
+
+Beveiliging in productie:
+
+- Alleen de frontend heeft een poort, en enkel op `127.0.0.1`. De database en de API zijn alleen bereikbaar binnen het Docker-netwerk.
+- Alle containers draaien met `no-new-privileges`; de backend draait niet als root.
+- Laravel aanvaardt alleen het domein van `APP_URL` (en `localhost` voor de healthcheck), en vertrouwt de headers `X-Forwarded-*` alleen van Cloudflare en het Docker-netwerk (`config/trustedproxy.php`). Zo kent Laravel het echte IP van de bezoeker en maakt het links in `https`.
+- Rate limiting (`AppServiceProvider`): max. 5 loginpogingen per minuut per e-mailadres en IP; max. 10 registraties, reservaties of reviews per minuut en 60 per uur. Daarboven volgt `429`.
+- De middleware `SecurityHeaders` voegt beveiligingsheaders toe aan elke pagina (o.a. Content Security Policy, `X-Frame-Options`, HSTS via HTTPS). Apache verbergt zijn versie en toont nooit verborgen bestanden zoals `.env` of `.git`.
+- Sessies zijn versleuteld (`SESSION_ENCRYPT`) en de cookies gaan alleen via HTTPS.
+- De publieke wachtwoorden van de testaccounts werken niet in productie (zie [Testgegevens](#testgegevens)).
 
 
 ## 5. Documentatie van de endpoints
@@ -403,6 +515,7 @@ Het project werd gebouwd in vier fasen. Elke commit begint met het onderdeel (`B
 | 18/10 – 20/10 | Opsplitsing in packages per domein, authenticatie (registratie, login, JWT, rollen), reservaties en de afhaling met aanpassing van de voorraad |
 | 23/10 – 25/10 | Reviews en `DataSeeder` in de backend, volledige Laravel-frontend (catalogus, login, winkelmandje, reservaties, reviews, adminpaneel), tests en documentatie |
 |25/10 - 28/10| Code controle, laatste details rechtzetten |
+| 01/12 – 07/12 | Docker (`Dockerfile` per applicatie en `docker-compose.yml`), online zetten via Cloudflare Tunnel, beveiliging voor productie en het testaccount met alleen leesrechten |
  
 
 ## 9. Bronnen en AI-Tools
@@ -423,6 +536,7 @@ Het project werd gebouwd in vier fasen. Elke commit begint met het onderdeel (`B
   - uitleg over concepten (IoC, Spring Data-methodes, transacties, HTTP-statuscodes);
   - **Spring Security en JWT**: dit onderwerp werd niet in de les behandeld. Hier gaf Claude code met uitleg (`SecurityConfig`, `CustomUserDetailsService`, `JwtService`, `JwtAuthenticationFilter`), die ik zelf heb overgetypt en waarover ik controlevragen kreeg. Details staan in [backend/pagestock/docs/journal-auth.md](backend/pagestock/docs/journal-auth.md);
   - **frontend (Laravel/Blade)**: Controllers heb ik grotendeels zelf geschreven, dan door AI laten herlezen om ze beter te maken. Blade paginas (met Tailwind CSS) werden gegenereerd en door mezelf gecontroleerd en aangepast
+  - **Docker**: hulp bij de `Dockerfile` van beide applicaties, `docker-compose.yml` en het online zetten via Cloudflare Tunnel, met de beveiliging voor productie;
   - hulp en correctie bij het opstellen van deze README.
 - De rest van de code heb ik zelf geschreven.
 
