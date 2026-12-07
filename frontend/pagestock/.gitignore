@@ -9,6 +9,7 @@
 /.cursor/
 /.idea
 /.nova
+/.phpdoc/
 /.phpunit.cache
 /.vscode
 /.zed
